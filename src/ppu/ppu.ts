@@ -6,6 +6,10 @@ const MODE_VBLANK = 1;
 const MODE_OAM = 2;
 const MODE_TRANSFER = 3;
 
+const VISIBLE_LINES = 144;
+const DOTS_PER_LINE = 456;
+const LINES_PER_FRAME = 154;
+
 /** Lessons 14–16 */
 export class Ppu {
   lcdc = 0x91;
@@ -30,7 +34,7 @@ export class Ppu {
   read(_addr: u16): u8 {
     switch (_addr) {
       case 0xff40: return this.lcdc;
-      case 0xff41: return this.stat;
+      case 0xff41: return 0x80 | (this.stat & 0x78) | (this.ly === this.lyc ? 0x04 : 0) | (this.mode & 3);
       case 0xff42: return this.scy;
       case 0xff43: return this.scx;
       case 0xff44: return this.ly;
@@ -46,8 +50,17 @@ export class Ppu {
 
   write(_addr: u16, _value: u8): void {
     switch (_addr) {
-      case 0xff40: this.lcdc = _value; break;
-      case 0xff41: this.stat = _value; break;
+      case 0xff40: {
+        const wasOn = (this.lcdc & 0x80) !== 0;
+        if (wasOn && (_value & 0x80) === 0) {
+          this.ly = 0;
+          this.mode = MODE_HBLANK;
+          this.dots = 0;
+        }
+        this.lcdc = _value;
+        break;
+      };
+      case 0xff41: this.stat = (this.stat & 0x07) | (_value & 0x78); break;
       case 0xff42: this.scy = _value; break;
       case 0xff43: this.scx = _value; break;
       case 0xff44: this.ly = _value; break;
@@ -66,10 +79,18 @@ export class Ppu {
     for (let i = 0; i < _cycles; i++) {
       this.dots++;
       this.updateMode();
+      if (this.dots >= DOTS_PER_LINE) {
+        this.dots -= DOTS_PER_LINE;
+        this.endOfLine();
+      }
     }
   }
 
   private updateMode(): void {
+    if (this.ly >= VISIBLE_LINES) {
+      this.mode = MODE_VBLANK;
+      return;
+    }
     if (this.dots < 80) {
       this.mode = MODE_OAM;
     } else if (this.dots < 80 + 172) {
@@ -79,6 +100,21 @@ export class Ppu {
         this.renderScanline();
       }
       this.mode = MODE_HBLANK;
+    }
+  }
+
+  private endOfLine(): void {
+    if (this.ly < VISIBLE_LINES && this.mode !== MODE_HBLANK) {
+      this.renderScanline();
+    }
+    this.ly++;
+    if (this.ly === VISIBLE_LINES) {
+      this.mode = MODE_VBLANK;
+      this.onVBlank?.();
+    }
+    if (this.ly >= LINES_PER_FRAME) {
+      this.ly = 0;
+      this.mode = MODE_OAM;
     }
   }
 
