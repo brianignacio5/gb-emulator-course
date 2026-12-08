@@ -46,7 +46,7 @@ export class Bus implements Memory {
     } else if (addr < 0xFF00) {
       return 0xFF;
     } else if (addr < 0xFF80) { // I/O
-      return this.io[addr - 0xFF00];
+      return this.readIo(addr);
     } else if (addr < 0xFFFF) { // HRAM
       return this.hram[addr - 0xFF80];
     } else if (addr === 0xFFFF) { // IE
@@ -72,11 +72,63 @@ export class Bus implements Memory {
     } else if (addr < 0xFF00) { // Unusable
       return;
     } else if (addr < 0xFF80) { // I/O
-      this.io[addr - 0xFF00] = _value;
+      this.writeIo(addr, _value);
     } else if (addr < 0xFFFF) { // HRAM
       this.hram[addr - 0xFF80] = _value;
     } else if (addr === 0xFFFF) { // IE
       this.ie = _value & 0x1F;
+    }
+  }
+
+  private readIo(addr: u16): u8 {
+    const off = addr - 0xff00;
+    const h = this.handlers;
+
+    if (addr === 0xff00) {
+      return h.readJoypad?.() ?? this.io[0]!;
+    }
+    if (addr >= 0xff04 && addr <= 0xff07) {
+      return h.readTimer?.(addr) ?? this.io[off]!;
+    }
+    if (addr === 0xff0f) {
+      return (this.ifFlag & 0x1f) | 0xe0;
+    }
+    if (addr >= 0xff10 && addr <= 0xff3f) {
+      return h.readApu?.(addr) ?? this.io[off]!;
+    }
+    if (addr >= 0xff40 && addr <= 0xff4b) {
+      return h.readPpu?.(addr) ?? this.io[off]!;
+    }
+    return this.io[off]!;
+  }
+
+  private writeIo(addr: u16, value: u8): void {
+    const off = addr - 0xff00;
+    this.io[off] = value;
+    const h = this.handlers;
+
+    if (addr === 0xff00) {
+      h.writeJoypad?.(value);
+      return;
+    }
+    if (addr >= 0xff04 && addr <= 0xff07) {
+      h.writeTimer?.(addr, value);
+      return;
+    }
+    if (addr === 0xff0f) {
+      this.ifFlag = value & 0x1f;
+      return;
+    }
+    if (addr >= 0xff10 && addr <= 0xff3f) {
+      h.writeApu?.(addr, value);
+      return;
+    }
+    if (addr === 0xff46) {
+      h.onDma?.(value);
+      return;
+    }
+    if (addr >= 0xff40 && addr <= 0xff4b) {
+      h.writePpu?.(addr, value);
     }
   }
 }

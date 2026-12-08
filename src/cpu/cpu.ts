@@ -20,6 +20,8 @@ export class Cpu {
     this.regs.resetPostBoot();
     this.ime = false;
     this.halt = false;
+    this.eiDelay = false;
+    this.imePending = false;
   }
 
   /** Returns T-cycles. Lesson 04: NOP at least. */

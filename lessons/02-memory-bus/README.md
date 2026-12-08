@@ -6,6 +6,21 @@ Pan Docs: https://gbdev.io/pandocs/Memory_Map.html
 
 Echo RAM (`0xE000–0xFDFF`) mirrors `0xC000–0xDDFF`.
 
+## I/O (`0xFF00–0xFF7F`)
+
+Reads and writes in this window go through `handlers`. The written byte is still stored in `io`. A missing handler falls back to that stored byte, except `0xFF0F`, which is the interrupt flag.
+
+| Address | Read | Write |
+| --- | --- | --- |
+| `0xFF00` | `readJoypad()` | `writeJoypad(value)` |
+| `0xFF04`–`0xFF07` | `readTimer(addr)` | `writeTimer(addr, value)` |
+| `0xFF0F` | `(ifFlag & 0x1F) \| 0xE0` | `ifFlag = value & 0x1F` |
+| `0xFF10`–`0xFF3F` | `readApu(addr)` | `writeApu(addr, value)` |
+| `0xFF46` | `readPpu(addr)` | `onDma(value)` |
+| `0xFF40`–`0xFF4B` except `0xFF46` | `readPpu(addr)` | `writePpu(addr, value)` |
+
+`0xFF46` sits inside the PPU range. A write there calls `onDma` and does not call `writePpu`. A read of `0xFF46` still calls `readPpu`.
+
 ## Files to edit
 
 - `src/memory/bus.ts`

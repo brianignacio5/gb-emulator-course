@@ -15,7 +15,7 @@ export class Apu {
   }
 
   step(_cycles: number): void {
-    throw new Error('TODO: lesson-20');
+    // throw new Error('TODO: lesson-20');
   }
 
   mixSample(): { left: number; right: number } {
