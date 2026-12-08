@@ -83,31 +83,41 @@ That shift is `applyPalette`. `bgp = 0xE4` maps color indexes 0, 1, 2, and 3 to 
 
 ## The window
 
-The window runs only when all four of these are true: LCDC bit 5 is set, LCDC bit 0 is set, `ly >= wy`, and `wx <= 166`.
+The window pass runs after the background has filled `rowBg` and `rowPri`. It runs only when all four of these are true: LCDC bit 5 is set, LCDC bit 0 is set, `ly >= wy`, and `wx <= 166`. Pixels to the left of the window stay as the background wrote them.
 
-The window map base is `0x9C00` when bit 6 is set and `0x9800` when it is clear. Tile data uses bit 4, the same unsigned and signed addresses as the background. The palette is `bgp`. Each plotted pixel replaces `rowBg` and `rowPri` with the same pair the background writes. Color index 0 stores priority 1. Any other color index stores priority 0, which blocks a behind-sprite.
-
-The screen x where the window begins is `wx - 7`. The loop visits `x` from `max(0, wx - 7)` through 159. The window-local column is `x - (wx - 7)`, and that column is split into a tile and a pixel the same way `bgX` is.
-
-The window’s row is `windowLine`, an internal counter. It starts at 0. `tileY = windowLine >> 3` and `row = windowLine & 7`. `ly` selects the framebuffer row and is the value compared with `wy`. After the loop, `windowLine` increments when the loop plotted at least one pixel. A line that misses the four conditions leaves the counter unchanged. The counter returns to 0 when `ly` wraps to 0 at the end of the frame.
-
-The first window fixture sets `lcdc = 0xF1`, `bgp = 0xE4`, `wy = 0`, and `wx = 15`. `0xF1` is bits 7, 6, 5, 4, and 0: the LCD is on, the window map is `0x9C00`, the window is enabled, tile data is unsigned, the background map is `0x9800`, and the background is enabled. Tile 0’s sixteen bytes alternate `0xFF, 0x00`, so every pixel is color 1. Tile 1 is sixteen `0xFF` bytes, color 3. `vram[0x1C00]` through `vram[0x1C1F]` are `1`. The background map is left at 0, so the background is tile 0.
+`WX` is stored as the screen X plus 7, so the left edge on this line is `origin = wx - 7`. The loop visits `x` from `max(0, origin)` through 159. The window-local column is `windowX = x - origin`, and that column is split into a tile and a pixel the same way `bgX` is. The window’s row is `windowLine`.
 
 ```text
-wx = 15, screen origin = 8, ly = 0, windowLine = 0
-x = 0     background tile 0, color 1, shade 1
-x = 8     window local x = 0, map byte 1, tile 1, color 3, shade 3
+origin = wx - 7
+for x from max(0, origin) through 159:
+  windowX = x - origin
+  tileX = windowX >> 3
+  col   = windowX & 7
+  tileY = windowLine >> 3
+  row   = windowLine & 7
+  mapAddr  = mapBase + tileY * 32 + tileX
+  rowBg[x]  = applyPalette(colorIndex, bgp)
+  rowPri[x] = colorIndex === 0 ? 1 : 0
+if the loop plotted a pixel: windowLine += 1
 ```
 
-`step(252)` draws that line once. Pixels `0–7` are shade 1 and pixels `8–159` are shade 3. `ly` stays 0.
+`mapBase` is `0x9C00` when LCDC bit 6 is set and `0x9800` when it is clear. The byte at `mapAddr` is the tile index. Tile data follows bit 4, the same unsigned and signed addresses as the background: `0x8000 + index * 16` when the bit is set, and `0x9000 + signedIndex * 16` when it is clear. An index `>= 128` becomes `index - 256`. Row `row` is the byte pair at `tileAddr + row * 2`, and `colorIndex` is `decodeTileRow(low, high)[col]`. The palette is `bgp`. Each plotted pixel replaces `rowBg` and `rowPri` with the same pair the background writes. Color index 0 stores priority 1. Any other color index stores priority 0.
 
-The second fixture uses the same `lcdc` and `bgp`, with `wy = 1` and `wx = 7`. The screen origin is 0, so a plotted window line covers all 160 pixels. Tile 1’s row 0, `vram[16]` and `vram[17]`, is `0xFF, 0xFF`, color 3, shade 3. Tile 1’s row 1, `vram[18]` and `vram[19]`, is `0x00, 0xFF`, color 2, shade 2. The window map row is tile 1. The background tile is 0, shade 0. `step(456 * 2 + 252)` draws lines 0, 1, and 2 and stops at dot 252 of line 2.
+`windowLine` is the window’s own Y. It starts at 0. `ly` selects the framebuffer row and is the value compared with `wy`. `scx` and `scy` are not added. A line that misses the four conditions leaves `windowLine` unchanged. The counter returns to 0 when `ly` wraps to 0 at the end of the frame.
 
-Line 0 has `ly` 0, which is below `wy`, so the window is skipped and `windowLine` stays 0. The line is shade 0. Line 1 is the first plotted window line, so it reads `windowLine` 0, tile row 0, shade 3, and then the counter becomes 1. Line 2 reads `windowLine` 1, tile row 1, shade 2.
+```text
+wx = 15 stores screen X 8. origin = 8, so window column 0 is screen pixel 8.
+
+screen x   0  1  2  3  4  5  6  7 |  8  9 10 11 12 13 14 15 | 16 ...
+source     background             | window                  | window
+windowX                           |  0  1  2  3  4  5  6  7 |  8 ...
+tileX                             |  0                      |  1
+col                               |  0  1  2  3  4  5  6  7 |  0
+```
 
 ## Sprites
 
-Sprites run when LCDC bit 1 is set. OAM holds 40 entries. Entry `n` is the four bytes at `0xFE00 + n * 4`.
+Sprites run after the background and window passes, when LCDC bit 1 is set. They read the `rowBg` and `rowPri` those passes left. OAM holds 40 entries. Entry `n` is the four bytes at `0xFE00 + n * 4`.
 
 | Offset | Byte |
 | --- | --- |
@@ -129,7 +139,7 @@ Bit 2 of LCDC selects the height: 16 when it is set, 8 when it is clear. The spr
 
 The walk is OAM index 0 through 39. A sprite that misses the line is skipped. The list stops once it holds 10 sprites that do intersect the line. Those 10 are the earliest matches in OAM order. The list is then sorted by screen X descending, and the sort keeps the existing order when two screen X values are equal. Drawing follows that sorted order. A smaller screen X is drawn later and overwrites. An equal screen X keeps OAM order, so the later entry is drawn later and overwrites.
 
-Sprite tile bytes are read from `0x8000 + tileIndex * 16 + row * 2`. The palette test sets `lcdc` to `0x82`. Bit 4 of that value is clear, and the sprite pixel comes from the byte pair at `vram[0]`.
+Sprite tile bytes are always read from `0x8000 + tileIndex * 16 + row * 2`. LCDC bit 4 does not apply.
 
 ```text
 row = ly - screenY
@@ -159,20 +169,6 @@ rowPri[px] = 0
 ```
 
 Color index 0 is transparent: the shade already stored in `rowBg` stays. The palette is `obp1` when flag bit 4 is set and `obp0` otherwise. The shift is the same mapping the background uses for `bgp`. A sprite that writes a pixel stores `rowPri` 0, so a later behind-sprite skips that pixel.
-
-The palette fixture puts `0x80, 0x00` at `vram[0]` and `vram[1]`. `decodeTileRow` returns `[1, 0, 0, 0, 0, 0, 0, 0]`. `obp0` is `0xE4`, so color 1 is shade 1. `obp1` is `0x08`, so color 1 is shade 2 (`0x08 >> 2` is 2). Sprite 0 is Y `16`, X `8`, tile 0, flags `0`: pixel 0 is shade 1 and pixels `1–7` stay 0. Sprite 1 is Y `16`, X `16`, tile 0, flags `0x10`: pixel 8 is shade 2 and pixels `9–15` stay 0. `lcdc` is `0x82`, so the line started at shade 0.
-
-Flag `0x20` on that same tile moves the color-1 column to pixel 7. Flag `0x40` on a tile whose row 0 is `0xFF, 0x00` and whose row 7 is `0xFF, 0xFF` makes line 0 read row 7, eight pixels of shade 3.
-
-The behind-background fixture sets `lcdc` to `0x93` (`0x91` with bit 1 set), `bgp` to `0xE4`, and `obp0` to `0xE4`. Tile 1 is sixteen `0xFF` bytes, color 3. Tile 2, from `vram[32]`, is color 1 in every column. `vram[0x1800] = 1`, so screen pixels `0–7` are background color 3 and `rowPri` 0, and pixels `8–15` are background color 0 and `rowPri` 1. Both sprites use tile 2 and flags `0x80`. The one at X `8` covers the color-3 cell and is skipped, leaving shade 3. The one at X `16` covers the color-0 cell and writes shade 1.
-
-The window uses the same `rowPri` assignment. The fixture sets `lcdc` to `0xF3` (the `0xF1` window setup with bit 1 set), `bgp` to `0xE4`, `obp0` to `0xE4`, `wy` to 0, and `wx` to 7. Tile 1 is color 3 and fills the window map, so the window covers the line with color 3 and `rowPri` 0. The background tile is 0. The behind sprite at X `8` is tile 2, color index 1, which `obp0` maps to shade 1. Pixels `0–7` stay shade 3.
-
-Eleven sprites on one line, each a single color-3 column, show the limit of 10. `vram[0]` and `vram[1]` are `0x80, 0x80`, so column 0 is color 3 and the other columns are 0. Sprite `i` for `i` from 0 through 10 is Y `16`, X `8 + i`, tile 0, flags 0, which puts that column on screen pixel `i`. The walk keeps indexes 0 through 9. Pixel `10` stays 0. `obp0` is `0xE4`, so each drawn column is shade 3. `lcdc` is `0x82`.
-
-The order fixture uses the same `lcdc` and `obp0`. Tile 0 is sixteen `0xFF` bytes, shade 3. Tile 1 is color 1, shade 1. Sprite 0 at X `8` uses tile 1 and covers pixels `0–7`. Sprite 1 at X `12` uses tile 0 and covers pixels `4–11`. Screen X 4 is drawn first and screen X 0 is drawn second, so pixels `0–7` are shade 1, pixels `8–11` are shade 3, and pixel 12 stays 0. A second `Ppu` puts both sprites at X `8`, tile 0 then tile 1. Equal X keeps OAM order, the later sprite overwrites, and pixels `0–7` are shade 1.
-
-The height-16 fixture sets `lcdc` to `0x86` (bits 7, 2, and 1) and `obp0` to `0xE4`. The OAM tile index is 1, Y is 16, and X is 8. `vram[0]` and `vram[1]` are `0xFF, 0xFF`. `vram[16]` and `vram[17]` are `0xFF, 0x00`. Line 0 forces the index to 0 and reads row 0, shade 3, which is `framebuffer[0]`. `step(456 * 8)` then reaches line 8. Row 8 selects tile 1, row 0, color 1, shade 1, which is `framebuffer[8 * 160]`.
 
 ## STAT
 
