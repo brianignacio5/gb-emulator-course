@@ -1,16 +1,23 @@
 import type { CartridgeLike } from '../memory/bus.js';
 import { RomOnlyCartridge } from './romOnly.js';
+import { Mbc1Cartridge } from './mbc1.js';
+import { parseCartridgeHeader } from './header.js';
 
 export type Cartridge = CartridgeLike & { saveRam?: Uint8Array };
 
 /** Lesson 03 / 18 / 19 — expand factory as you add MBCs. */
 export function createCartridge(_rom: Uint8Array): Cartridge {
-  const cartType = _rom[0x0147];
+  const header = parseCartridgeHeader(_rom);
+  const cartType = header.cartType;
   switch (cartType) {
     case 0x00:
     case 0x08:
     case 0x09:
       return new RomOnlyCartridge(_rom);
+    case 0x01:
+    case 0x02:
+    case 0x03:
+      return new Mbc1Cartridge(_rom, header.romBanks, header.ramSizeBytes);
     default:
       throw new Error(`Unknown cartridge type: ${cartType}`);
   }
