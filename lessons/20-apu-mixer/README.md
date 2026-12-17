@@ -8,6 +8,34 @@ Pan Docs: https://gbdev.io/pandocs/Audio_Registers.html
 
 `sampleRate` is 44100. `leftBuffer` and `rightBuffer` start empty. `powered` starts false. `nr50` and `nr51` start at 0. `frameSeq`, `frameCycles`, and `sampleAcc` start at 0.
 
+## Channels
+
+A channel is one of the four sound sources. `mixSample` adds that channel's `sample()` onto the side `NR51` selects. `NR52` bits 0–3 report `enabled`. This lesson's channels stay silent. Lessons 21 and 22 replace them with the square, wave, and noise generators.
+
+The template does not declare `ch1`, `ch2`, `ch3`, or `ch4`. Add them. `0xFF26` is `NR52` and is outside the clear range.
+
+| Address | Register | Channel | This lesson |
+| --- | --- | --- | --- |
+| `0xFF10`–`0xFF14` | `NR10`–`NR14` | CH1, index 0. Square plus sweep. Has `clockSweep` and `envelope`. Lesson 21. | A powered write returns. |
+| `0xFF15` | unused | | A powered write returns. |
+| `0xFF16`–`0xFF19` | `NR21`–`NR24` | CH2, index 1. Square. Has `envelope`. No sweep. Lesson 21. | A powered write returns. |
+| `0xFF1A`–`0xFF1E` | `NR30`–`NR34` | CH3, index 2. Wave. No envelope and no sweep. Lesson 22. | A powered write returns. |
+| `0xFF1F` | unused | | A powered write returns. |
+| `0xFF20`–`0xFF23` | `NR41`–`NR44` | CH4, index 3. Noise. Has `envelope`. No sweep. Lesson 22. | A powered write returns. |
+| `0xFF24` | `NR50` | | Stored in `nr50`. |
+| `0xFF25` | `NR51` | | Stored in `nr51`. |
+
+This lesson does not decode `0xFF10`–`0xFF23`, `0xFF15`, or `0xFF1F`. Reads of those addresses are not in the tests. The power-off loop still writes 0 to every address from `0xFF10` through `0xFF25` before `powered` becomes false. That is what clears `nr50` and `nr51`. Those zeros do not change `enabled`.
+
+`mixSample` and the frame sequencer call the members below.
+
+- `enabled` starts false. Nothing in this lesson sets it true, so `NR52` bits 0–3 stay 0.
+- `sample()` returns 0.
+- `step(cycles)` returns.
+- `length.length` starts at 0. `length.enabled` starts false. `length.clock()` returns. The sequencer then clears `enabled` only when `length.enabled` is true and `length.length` is 0. With these starting values that condition is false.
+- `envelope.clock()` on CH1, CH2, and CH4 returns. CH3 has no envelope.
+- `clockSweep()` on CH1 returns.
+
 ## NR52
 
 `NR52` is `0xFF26`. Bit 7 is power. Bits 0–3 are the channel-on flags. Bits 6–4 read as 1.
@@ -23,7 +51,7 @@ Pan Docs: https://gbdev.io/pandocs/Audio_Registers.html
 
 Writing `0xFF26` updates power from bit 7 and returns. Bits 6–0 of that byte are dropped.
 
-Clearing bit 7 writes 0 to every address from `0xFF10` through `0xFF25`, then sets `powered` to false. That range holds `NR50`, `NR51`, and the CH1–CH4 registers. Setting bit 7 while `powered` is false sets `powered` to true and `frameSeq` to 0. Setting bit 7 while `powered` is already true leaves `frameSeq` where it is. `sampleAcc` and `frameCycles` keep the values they already hold.
+Clearing bit 7 writes 0 to every address from `0xFF10` through `0xFF25`, then sets `powered` to false. That range is the map in Channels: `NR50`, `NR51`, and the CH1–CH4 registers. Setting bit 7 while `powered` is false sets `powered` to true and `frameSeq` to 0. Setting bit 7 while `powered` is already true leaves `frameSeq` where it is. `sampleAcc` and `frameCycles` keep the values they already hold.
 
 `read(0xFF26)` builds the byte:
 
@@ -35,7 +63,7 @@ Each channel starts with `enabled` false. This lesson’s writes are `NR52`, `NR
 
 ## Writes while power is off
 
-While `powered` is false, `write` stores a value at `0xFF26` and returns on every other address. The clear loop above runs before `powered` becomes false, so the zeros in `0xFF10`–`0xFF25` are stored. A later write of `0x11` to `0xFF24` finds the APU off and leaves `nr50` at 0. Turning power back on sets `frameSeq` to 0 and leaves `nr50` at 0.
+While `powered` is false, `write` stores a value at `0xFF26` and returns on every other address. The clear loop above runs before `powered` becomes false. Writes in that loop to `0xFF24` and `0xFF25` store 0 in `nr50` and `nr51`. Writes to `0xFF10`–`0xFF23`, `0xFF15`, and `0xFF1F` return. A later write of `0x11` to `0xFF24` finds the APU off and leaves `nr50` at 0. Turning power back on sets `frameSeq` to 0 and leaves `nr50` at 0.
 
 ## NR50
 
