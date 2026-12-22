@@ -10,7 +10,7 @@ Pan Docs for the header bytes below: https://gbdev.io/pandocs/The_Cartridge_Head
 
 `loadRom(rom)` calls `createCartridge(rom)` and stores the cartridge on the emulator and on `bus.cartridge`. It then calls `cpu.resetPostBoot()`, so `pc` is `0x0100` and the registers hold the post-boot DMG values. It sets `cpu.ime` to false, `interrupts.ie` to `0`, and `interrupts.ifFlag` to `0x01`, and copies IE and IF onto the bus. It zeroes the frame cycle counter. It sets `ppu.lcdc` to `0x91`, `ppu.stat` to `0x85`, and `ppu.bgp` to `0xFC`.
 
-`stepInstruction` copies IE and IF from the bus into the interrupt controller, calls `cpu.step()`, and passes that T-cycle count to `timer.step`, `ppu.step`, and `apu.step`. It writes IE and IF back to the bus, adds the count to the frame cycle counter, and returns the count.
+`stepInstruction` copies IE and IF from the bus into the interrupt controller, calls `cpu.step()`, then copies IE from the bus so a CPU write to `0xFFFF` sticks. If the CPU changed IF at `0xFF0F`, that bus value is copied too; otherwise the controller keeps the IF value after an interrupt acknowledge. It then passes that T-cycle count to `timer.step`, `ppu.step`, and `apu.step`. It writes IE and IF back to the bus, adds the count to the frame cycle counter, and returns the count.
 
 `stepFrame` calls `stepInstruction` while the counter is below 70224, then subtracts 70224. Lesson 15’s frame is `154 * 456` dots, which is 70224 T-cycles. A ROM whose bytes are `0x00` spends that frame on `NOP`. The call returns once the counter has covered one frame. Cycles past 70224 stay in the counter as the start of the next frame.
 
@@ -49,6 +49,10 @@ An image that claims 8 banks is `8 * 0x4000` bytes long. The byte at `0x100` in 
 ## The tests
 
 Each emulator test builds a fresh `Emulator` and calls `loadRom` before any other call on that emulator.
+
+The IE test builds `new Uint8Array(0x8000)`. It sets `rom[0x100] = 0xe0`, `rom[0x101] = 0xff` (`LDH (FF), A`), `rom[0x147] = 0x00`, `rom[0x148] = 0x00`, and `rom[0x149] = 0x00`. `resetPostBoot` leaves `A` at `0x01`. After `loadRom` and one `stepInstruction()`, `expect(emu.bus.read(0xffff)).toBe(0x01)`.
+
+The IF test builds `new Uint8Array(0x8000)`. It sets `rom[0x100] = 0xaf` (`XOR A`), `rom[0x101] = 0xe0`, `rom[0x102] = 0x0f` (`LDH (0F), A`), `rom[0x147] = 0x00`, `rom[0x148] = 0x00`, and `rom[0x149] = 0x00`. `loadRom` plants `ifFlag = 0x01`. After two `stepInstruction()` calls, `expect(emu.bus.read(0xff0f)).toBe(0xe0)`.
 
 The ROM-only test builds `new Uint8Array(0x8000)`. It sets `rom[0x100] = 0x00`, `rom[0x147] = 0x00`, `rom[0x148] = 0x00`, and `rom[0x149] = 0x00`. The loop `for (let i = 0; i < 10; i++) rom[0x134 + i] = 'CAPSTONE'.charCodeAt(i) || 0` writes the title. `'CAPSTONE'` is eight characters, so indexes 8 and 9 store `0`. `loadRom` then `stepInstruction`. `expect(emu.getFramebuffer().length).toBe(160 * 144)`.
 

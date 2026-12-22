@@ -33,6 +33,32 @@ describe('lesson 17 — UI / emulator run loop', () => {
     expect(emu.stepInstruction()).toBe(4);
   });
 
+  it('keeps a CPU write to IE at 0xFFFF', () => {
+    const rom = new Uint8Array(0x8000);
+    rom[0x100] = 0xe0; // LDH (FF), A
+    rom[0x101] = 0xff;
+    rom[0x147] = 0x00;
+    rom[0x148] = 0x00;
+    const emu = new Emulator();
+    emu.loadRom(rom);
+    emu.stepInstruction();
+    expect(emu.bus.read(0xffff)).toBe(0x01);
+  });
+
+  it('keeps a CPU write to IF at 0xFF0F', () => {
+    const rom = new Uint8Array(0x8000);
+    rom[0x100] = 0xaf; // XOR A
+    rom[0x101] = 0xe0; // LDH (0F), A
+    rom[0x102] = 0x0f;
+    rom[0x147] = 0x00;
+    rom[0x148] = 0x00;
+    const emu = new Emulator();
+    emu.loadRom(rom);
+    emu.stepInstruction();
+    emu.stepInstruction();
+    expect(emu.bus.read(0xff0f)).toBe(0xe0);
+  });
+
   it('stepFrame keeps a 160 by 144 framebuffer', () => {
     const emu = new Emulator();
     loadNopRom(emu);

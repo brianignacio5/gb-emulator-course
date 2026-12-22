@@ -107,8 +107,6 @@ export class Cpu {
     const p = (y >> 1) & 3; // Register Pairs (BC, DE, HL, SP) or AF for push pop
     const q = y & 1; // Which of two pair instructions sharing z
 
-    console.log(`x: ${x}, q: ${q}, z: ${z}, p: ${p}, op: ${op.toString(16)}`);
-
     if (x === 0) {
 
       if (op === 0x02) { // LD (BC), A
@@ -446,6 +444,10 @@ export class Cpu {
         return 16;
       }
 
+      if (op === 0xE9) { // JP HL
+        this.regs.pc = this.regs.hl;
+        return 4;
+      }
 
       // CALL cc / CALL
       if (op === 0xCD) { // CALL imm16

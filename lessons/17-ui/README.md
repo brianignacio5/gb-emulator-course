@@ -72,12 +72,16 @@ Header byte `0x147` is the cartridge type. `0x00` selects a ROM-only cartridge. 
 
 ## `stepInstruction`
 
-Each call copies IE and IF from the bus, runs one instruction, catches the other chips up, and copies IE and IF back.
+Each call copies IE and IF from the bus, runs one instruction, keeps CPU writes to `0xFFFF` and `0xFF0F`, keeps an interrupt acknowledge on the controller, catches the other chips up, and copies IE and IF back.
 
 ```text
 interrupts.ie = bus.ie
 interrupts.ifFlag = bus.ifFlag & 0x1f
+ifBefore = bus.ifFlag & 0x1f
 cycles = cpu.step()
+interrupts.ie = bus.ie
+if bus.ifFlag & 0x1f changed from ifBefore:
+  interrupts.ifFlag = bus.ifFlag & 0x1f
 timer.step(cycles)
 ppu.step(cycles)
 apu.step(cycles)
@@ -86,6 +90,8 @@ bus.ifFlag = interrupts.ifFlag
 cyclesThisFrame += cycles
 return cycles
 ```
+
+The CPU writes IE and IF on the bus. Servicing an interrupt clears the IF bit on the controller. Copying IF back from the bus only when that register changed keeps both kinds of update.
 
 The CPU finishes the instruction, and then the timer, the PPU, and the APU each step that same cycle count. `solutions/complete/apu/apu.ts` advances the mixer inside `step`. The `Apu` class in `src/apu/apu.ts` throws from `step` until lesson 20, so a `stepInstruction` aimed at `src` stops inside that throw. The return value recorded in the tests is what `solutions/complete` produces.
 
@@ -182,9 +188,13 @@ The second test resolves `index.html` as `path.resolve(__dirname, '../../index.h
 
 The third test calls `loadNopRom` and expects `stepInstruction()` to be `4`.
 
-The fourth test calls `loadNopRom`, calls `stepFrame()`, and expects `getFramebuffer().length` to be `160 * 144`.
+The fourth test builds `new Uint8Array(0x8000)`, sets `rom[0x100] = 0xe0`, `rom[0x101] = 0xff` (`LDH (FF), A`), `rom[0x147] = 0x00`, and `rom[0x148] = 0x00`. `resetPostBoot` leaves `A` at `0x01`. After `loadRom` and one `stepInstruction()`, `expect(emu.bus.read(0xffff)).toBe(0x01)`.
 
-The fifth test calls `loadNopRom` on an `Emulator` cast to `WithButtons`, a type that adds `setButton(button, down)`. It calls `emu.bus.write(0xff00, 0x10)` and expects `emu.bus.read(0xff00)` to be `0xdf`. It calls `emu.setButton('a', true)` and expects the next read to be `0xde`. It calls `emu.setButton('a', false)` and expects the next read to be `0xdf`.
+The fifth test builds `new Uint8Array(0x8000)`, sets `rom[0x100] = 0xaf` (`XOR A`), `rom[0x101] = 0xe0`, `rom[0x102] = 0x0f` (`LDH (0F), A`), `rom[0x147] = 0x00`, and `rom[0x148] = 0x00`. `loadRom` plants `ifFlag = 0x01`. After two `stepInstruction()` calls, `expect(emu.bus.read(0xff0f)).toBe(0xe0)`.
+
+The sixth test calls `loadNopRom`, calls `stepFrame()`, and expects `getFramebuffer().length` to be `160 * 144`.
+
+The seventh test calls `loadNopRom` on an `Emulator` cast to `WithButtons`, a type that adds `setButton(button, down)`. It calls `emu.bus.write(0xff00, 0x10)` and expects `emu.bus.read(0xff00)` to be `0xdf`. It calls `emu.setButton('a', true)` and expects the next read to be `0xde`. It calls `emu.setButton('a', false)` and expects the next read to be `0xdf`.
 
 | After this call | `bus.read(0xff00)` |
 | --- | --- |
@@ -192,7 +202,7 @@ The fifth test calls `loadNopRom` on an `Emulator` cast to `WithButtons`, a type
 | `setButton('a', true)` | `0xde` |
 | `setButton('a', false)` | `0xdf` |
 
-The sixth test reads that same `index.html` path with `readFileSync` as `utf8`. It expects the text to contain `id="screen"` and `<script type="module" src="/src/ui/main.ts"></script>`.
+The eighth test reads that same `index.html` path with `readFileSync` as `utf8`. It expects the text to contain `id="screen"` and `<script type="module" src="/src/ui/main.ts"></script>`.
 
 ## Files to edit
 

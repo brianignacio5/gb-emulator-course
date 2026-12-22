@@ -69,7 +69,12 @@ export class Emulator {
 
   stepInstruction(): number {
     this.pullIeIfFromBus();
+    const ifBefore = this.bus.ifFlag & 0x1f;
     const cycles = this.cpu.step();
+    this.interrupts.ie = this.bus.ie;
+    if ((this.bus.ifFlag & 0x1f) !== ifBefore) {
+      this.interrupts.ifFlag = this.bus.ifFlag & 0x1f;
+    }
     this.timer.step(cycles);
     this.ppu.step(cycles);
     this.apu.step(cycles);

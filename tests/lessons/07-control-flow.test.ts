@@ -25,6 +25,16 @@ describe('lesson 07 — control flow', () => {
     expect(cpu.regs.pc).toBe(0x0200);
   });
 
+  it('JP HL', () => {
+    const cpu = cpuAt([0xe9]);
+    cpu.regs.hl = 0x0200;
+    const flags = cpu.regs.f;
+    expect(cpu.step()).toBe(4);
+    expect(cpu.regs.pc).toBe(0x0200);
+    expect(cpu.regs.hl).toBe(0x0200);
+    expect(cpu.regs.f).toBe(flags);
+  });
+
   it('JP cc, a16 taken and not taken', () => {
     const cases: { op: number; take: (cpu: Cpu) => void; skip: (cpu: Cpu) => void }[] = [
       { op: 0xc2, take: (cpu) => { cpu.regs.z = false; }, skip: (cpu) => { cpu.regs.z = true; } },
