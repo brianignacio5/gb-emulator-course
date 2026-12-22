@@ -73,12 +73,12 @@ export class Ppu {
     switch (addr & 0xffff) {
       case 0xff40: {
         const wasOn = (this.lcdc & 0x80) !== 0;
-        this.lcdc = value;
         if (wasOn && (value & 0x80) === 0) {
           this.ly = 0;
-          this.dots = 0;
           this.mode = MODE_HBLANK;
+          this.dots = 0;
         }
+        this.lcdc = value;
         break;
       }
       case 0xff41:
