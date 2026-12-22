@@ -29,7 +29,7 @@ npm run test:solutions
 
 | # | Lesson | Focus | Pan Docs |
 |---|--------|-------|----------|
-| 00 | [Project setup](lessons/00-setup/README.md) | Tooling & layout | — |
+| 00 | [Project setup](lessons/00-setup/README.md) | Tooling, layout & architecture | — |
 | 01 | [Registers & flags](lessons/01-registers/README.md) | AF/BC/DE/HL, ZNHC | [Registers](https://gbdev.io/pandocs/CPU_Registers_and_Flags.html) |
 | 02 | [Memory bus](lessons/02-memory-bus/README.md) | 64 KiB map, Echo RAM | [Memory Map](https://gbdev.io/pandocs/Memory_Map.html) |
 | 03 | [Cartridge header](lessons/03-cartridge/README.md) | ROM load, ROM-only | [Header](https://gbdev.io/pandocs/The_Cartridge_Header.html) |
