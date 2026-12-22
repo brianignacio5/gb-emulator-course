@@ -37,6 +37,24 @@ describe('lesson 02 — memory bus', () => {
     expect(bus.read(0x0100)).toBe(0xc3);
   });
 
+  it('routes cartridge writes', () => {
+    const bus = new Bus();
+    const writes: [number, number][] = [];
+    bus.cartridge = {
+      read: () => 0xff,
+      write: (addr, value) => writes.push([addr, value]),
+    };
+    bus.write(0x0000, 0x0a);
+    bus.write(0x2000, 0x03);
+    bus.write(0xa000, 0x55);
+    bus.write(0x8000, 0x11);
+    expect(writes).toEqual([
+      [0x0000, 0x0a],
+      [0x2000, 0x03],
+      [0xa000, 0x55],
+    ]);
+  });
+
   it('round-trips an unmapped I/O register', () => {
     const bus = new Bus();
     bus.write(0xff01, 0xab);

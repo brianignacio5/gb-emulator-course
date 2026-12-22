@@ -57,12 +57,14 @@ export class Bus implements Memory {
 
   write(_addr: u16, _value: u8): void {
     const addr = _addr & 0xFFFF;
+    _value &= 0xFF;
     if (addr < 0x8000) {
+      this.cartridge?.write(addr, _value);
       return;
     } else if (addr < 0xA000) { // VRAM
       this.vram[addr - 0x8000] = _value;
     } else if (addr < 0xC000) { // Cartridge
-      return;
+      this.cartridge?.write(addr, _value);
     } else if (addr < 0xE000) { // WRAM
       this.wram[addr - 0xC000] = _value;
     } else if (addr < 0xFE00) { // Echo of WRAM
