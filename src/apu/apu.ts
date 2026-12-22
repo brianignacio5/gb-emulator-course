@@ -2,6 +2,7 @@ import type { u8, u16 } from '../types.js';
 
 
 const CPU_HZ = 4194304;
+const NOISE_DIV = [8, 16, 32, 48, 64, 80, 96, 112];
 
 class LengthCounter {
   length = 0;
@@ -33,21 +34,6 @@ class Envelope {
     this.timer = this.period;
     if (this.increase && this.volume < 15) this.volume++;
     else if (!this.increase && this.volume > 0) this.volume--;
-  }
-}
-
-class Channel {
-  enabled = false;
-  frequency = 0;
-  phase = 0;
-  length = new LengthCounter();
-
-  sample(): number {
-    return 0;
-  }
-
-  step(cycles: number): void {
-    return;
   }
 }
 
@@ -163,17 +149,127 @@ export class SquareChannel {
   }
 }
 
-export class ChannelWithEnvelope extends Channel {
-  envelope = {
-    volume: 0,
-    initial: 0,
-    increase: false,
-    period: 0,
-    timer: 0,
-    clock: () => {
-      return;
-    },
-  };
+export class WaveChannel {
+  enabled = false;
+  dacEnabled = false;
+  freq = 0;
+  freqTimer = 0;
+  length = new LengthCounter();
+  volumeCode = 0;
+  position = 0;
+  readonly waveRam = new Uint8Array(16);
+
+  sample(): number {
+    if (!this.enabled || !this.dacEnabled || !this.length.active()) return 0;
+    if (this.volumeCode === 0) return 0;
+    const byte = this.waveRam[this.position >> 1]!;
+    let nibble = this.position & 1 ? byte & 0x0f : byte >> 4;
+    nibble >>= this.volumeCode - 1;
+    return nibble;
+  }
+
+  writeNr30(v: u8): void {
+    this.dacEnabled = (v & 0x80) !== 0;
+    if (!this.dacEnabled) this.enabled = false;
+  }
+  writeNr31(v: u8): void {
+    this.length.length = 256 - v;
+  }
+  writeNr32(v: u8): void {
+    this.volumeCode = (v >> 5) & 0x03;
+  }
+  writeNr33(v: u8): void {
+    this.freq = (this.freq & 0x700) | v;
+  }
+  writeNr34(v: u8): void {
+    this.freq = (this.freq & 0xff) | ((v & 0x07) << 8);
+    this.length.enabled = (v & 0x40) !== 0;
+    if (v & 0x80) this.trigger();
+  }
+
+  trigger(): void {
+    this.enabled = this.dacEnabled;
+    if (this.length.length === 0) this.length.length = 256;
+    this.position = 0;
+    this.freqTimer = (2048 - this.freq) * 2;
+  }
+
+  step(cycles: number): void {
+    if (!this.enabled) return;
+    let c = cycles;
+    while (c > 0) {
+      if (this.freqTimer <= c) {
+        c -= Math.max(this.freqTimer, 1);
+        this.freqTimer = (2048 - this.freq) * 2;
+        this.position = (this.position + 1) & 31;
+      } else {
+        this.freqTimer -= c;
+        c = 0;
+      }
+    }
+  }
+}
+
+export class NoiseChannel {
+  enabled = false;
+  dacEnabled = false;
+  length = new LengthCounter();
+  timer = 0;
+  lfsr = 0x7fff;
+  envelope = new Envelope();
+  wide = false;
+  clockShift = 0;
+  divisorCode = 0;
+
+  writeNr41(v: u8): void {
+    this.length.length = 64 - (v & 0x3f);
+  }
+  writeNr42(v: u8): void {
+    this.envelope.load(v);
+    this.dacEnabled = (v & 0xf8) !== 0;
+    if (!this.dacEnabled) this.enabled = false;
+  }
+  writeNr43(v: u8): void {
+    this.clockShift = (v >> 4) & 0x0f;
+    this.wide = (v & 0x08) !== 0;
+    this.divisorCode = v & 0x07;
+  }
+  writeNr44(v: u8): void {
+    this.length.enabled = (v & 0x40) !== 0;
+    if (v & 0x80) this.trigger();
+  }
+
+  trigger(): void {
+    this.enabled = this.dacEnabled;
+    if (this.length.length === 0) this.length.length = 64;
+    this.lfsr = 0x7fff;
+    this.envelope.volume = this.envelope.initial;
+    this.timer = NOISE_DIV[this.divisorCode]! << this.clockShift;
+  }
+
+  step(cycles: number): void {
+    if (!this.enabled) return;
+    let c = cycles;
+    while (c > 0) {
+      if (this.timer <= c) {
+        c -= Math.max(this.timer, 1);
+        this.timer = NOISE_DIV[this.divisorCode]! << this.clockShift;
+        const xor = (this.lfsr & 1) ^ ((this.lfsr >> 1) & 1);
+        this.lfsr = (this.lfsr >> 1) | (xor << 14);
+        if (this.wide) {
+          this.lfsr = (this.lfsr & ~0x40) | (xor << 6);
+        }
+      } else {
+        this.timer -= c;
+        c = 0;
+      }
+    }
+  }
+
+  sample(): number {
+    if (!this.enabled || !this.dacEnabled || !this.length.active()) return 0;
+    return this.lfsr & 1 ? 0 : this.envelope.volume;
+  }
 }
 
 /** Lessons 20–22 */
@@ -190,8 +286,8 @@ export class Apu {
   sampleAcc = 0;
   ch1 = new SquareChannel(true);
   ch2 = new SquareChannel(false);
-  ch3 = new Channel();
-  ch4 = new ChannelWithEnvelope();
+  ch3 = new WaveChannel();
+  ch4 = new NoiseChannel();
 
   read(_addr: u16): u8 {
     const i = _addr - 0xff10;
@@ -205,6 +301,7 @@ export class Apu {
     }
     if (_addr === 0xff24) return this.nr50;
     if (_addr === 0xff25) return this.nr51;
+    if (_addr >= 0xff30 && _addr <= 0xff3f) return this.ch3.waveRam[_addr - 0xff30];
     return 0xFF;
   }
 
@@ -256,6 +353,33 @@ export class Apu {
       case 0xff19:
         this.ch2.writeNrx4(_value);
         break;
+      case 0xff1a:
+        this.ch3.writeNr30(_value);
+        break;
+      case 0xff1b:
+        this.ch3.writeNr31(_value);
+        break;
+      case 0xff1c:
+        this.ch3.writeNr32(_value);
+        break;
+      case 0xff1d:
+        this.ch3.writeNr33(_value);
+        break;
+      case 0xff1e:
+        this.ch3.writeNr34(_value);
+        break;
+      case 0xff20:
+        this.ch4.writeNr41(_value);
+        break;
+      case 0xff21:
+        this.ch4.writeNr42(_value);
+        break;
+      case 0xff22:
+        this.ch4.writeNr43(_value);
+        break;
+      case 0xff23:
+        this.ch4.writeNr44(_value);
+        break;
       case 0xff24:
         this.nr50 = _value;
         break;
@@ -263,6 +387,9 @@ export class Apu {
         this.nr51 = _value;
         break;
       default:
+        if (_addr >= 0xff30 && _addr <= 0xff3f) {
+          this.ch3.waveRam[_addr - 0xff30] = _value;
+        }
         break;
     }
   }
